@@ -15,12 +15,22 @@ print(bool(t))  # False = 纯扫描件，需 OCR
    - **浅色水印**（≤~30% 透明度，斜向浅灰）：**不要去水印**！实测 inpaint 去水印让 OCR 更差（`deluge`→`delur`、`Georgia`→`Georgi`），直接带水印 OCR + LLM 纠错
    - **深色/覆盖文字的重水印**：才需要去水印版，且必须先 A/B 测试确认有效
    - 检测法：`cv2.HoughLinesP` 找斜向长线段 + 采样灰度（水印 150–230，正文 <100）
-2. **分页渲染**：pdf2image / Ghostscript 将每页转 PNG
+2. **分页渲染**：pdf2image / Ghostscript 将每页转 PNG（150–200 DPI 即可；VLM 引擎的图像 token 上限约 1272，再高不加信息）
 3. **分块 OCR**：整页识别差 → 切成小块多块并行识别后拼接
 4. **高清重渲染**：Ghostscript 重渲染提高清晰度后再 OCR（提升明显）
 5. **合并文字层**：各页结果合并为带文字层 PDF（后续全程比对基准）
 6. **生成 OCR 初稿 docx**：作为翻译输入底稿
 7. **脚注专项**：脚注区字号小 → 单独高清裁剪重扫
+
+## 引擎选择（实测）
+
+| 引擎 | 速度 | 强项 | 短板 |
+|---|---|---|---|
+| RapidOCR（CPU） | ~4 s/页 | 部署轻、置信度可用 | `w`→`vv`、数字拆分、丢变音符 |
+| PaddleOCR-VL-1.8-0.9B（GPU 本地） | ~1.8 s/页 | 表格/公式/版式、变音符（`Şahin`/`Karikó`） | 人名专名"通顺化"（`Fauci`→`Faust`） |
+
+两者失败模式互补 → 双引擎交叉验证时**差异就是必查点**。安装与参数见
+`references/paddleocr-vl-local-ocr.md`，客户端脚本 `scripts/ocr_paddleocr_vl.py`。
 
 ## 铁律
 - **译文必须以"带文字层PDF"为最终参照，OCR docx 只作输入**
