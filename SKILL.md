@@ -1,7 +1,7 @@
 ---
 name: scanned-pdf-pipeline
 description: "Use when OCRing scanned PDFs: assess, watermark, correct, per-stage QA gates."
-version: 3.0.0
+version: 3.1.0
 author: Hermes Agent
 license: MIT
 platforms: [linux, macos, windows]
@@ -55,13 +55,19 @@ From `references/task-boundary.md`:
 
 **1b. 全量 OCR**（`rapidocr_onnxruntime`，约 4s/页 CPU）
 - 逐页原图 → OCR → 按页保存（页码+块+置信度），标记 <0.9 的块
+- **本地 VLM 引擎（可选，实测更准）**：PaddleOCR-VL-1.8-0.9B，llama.cpp + Vulkan 跑，
+  约 1.8 s/页（GPU），表格直接出 Markdown、公式出 LaTeX → `scripts/ocr_paddleocr_vl.py`
+  详见 `references/paddleocr-vl-local-ocr.md`。它的错误集中在**专名**（`Fauci`→`Faust`），
+  恰好补 RapidOCR 的短板（`vv` 字形混淆、数字拆分），两者适合互为第二引擎。
 - 小字号区（脚注等）单独高清裁剪重扫
 - **合并输出"带文字层 PDF"作为全程比对基准**（用户铁律：译文最终参照它，OCR docx 只作输入）
 
 - 🛂 **gate（1a+1b）**:
   1. 水印扫描覆盖全文档（每页缩小图快速霍夫检测），报告异常页
   2. 覆盖率：每页识别量 vs 图像文字量，空白/漏页标记
-  3. **双引擎交叉验证**：5–10% 随机页第二引擎（PaddleOCR/Tesseract）对比，差异逐个解决
+  3. **双引擎交叉验证**：5–10% 随机页第二引擎对比（RapidOCR ↔ PaddleOCR-VL / Tesseract），
+     差异逐个解决；**差异按类型分流**——数字/符号差异回原图裁切核对，专名差异两版都进可疑清单，
+     `vv`/拆数字类差异判 RapidOCR 错
   4. 通过标准：低置信块 <0.5% 且交叉一致率 >99%；不达标 → 差异页整页重识别
 
 ### Phase 2 — 译前准备
@@ -108,6 +114,7 @@ From `references/review-checklists.md`:
 | 项目 | 数值 |
 |------|------|
 | RapidOCR 平均置信度 | 98.4–98.5%（119 块 0 块 <0.9） |
+| PaddleOCR-VL-1.8-0.9B 本地 VLM（同批 98 页，GPU） | 约 1.8 s/页；对 RapidOCR 稿逐词对齐 **词错误率 ≈0.05%**（38,161 词），错误集中在人名/专名 |
 | 浅水印（135° 灰~180 覆盖 2.5%） | 损失 ~0.5–1 点 |
 | OCR+LLM 纠错后 | ~99%+ |
 | 商业 OCR（ABBYY/Azure/Google）同类 | 99.5–99.8% |
@@ -125,12 +132,15 @@ From `references/review-checklists.md`:
 
 ### Scripts
 - `scripts/assess_scanned_pdf.py` — OCR 前质量报告（判型/DPI/清晰度/水印/语言探针）
+- `scripts/ocr_paddleocr_vl.py` — PaddleOCR-VL-1.8-0.9B 本地 OCR 客户端（PDF/图片 → 逐页 md + 统计）
+- `scripts/start_paddleocr_vl_server.cmd` — 上述引擎的服务端启动脚本（llama.cpp + Vulkan）
 - `scripts/docx_replace_text.py` — docx 文本替换保留 run 格式（逐 run，先查 run 数）
 - `scripts/normalize_dates.py` — 日期规范化（中文数字→阿拉伯、世纪→中文，保护时长/专名）
 - `scripts/make_version_readme.py` — 生成版本清单 + 变更日志模板
 
 ### References
 - `references/source-extraction.md` — 扫描 PDF → 文字层流水线（水印处理修正版）
+- `references/paddleocr-vl-local-ocr.md` — 本地 VLM OCR 引擎：安装/参数/七个坑/实测精度与错误分布
 - `references/task-boundary.md` — 译前任务边界清单（必答问题 + 术语统一原则）
 - `references/review-checklists.md` — 译后四轮审校清单 + 回译/OCR 坑专项
 - `references/project-lessons.md` — 真实项目教训（11 条错误→规则 + 成稿七项验收）
