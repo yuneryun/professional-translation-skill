@@ -36,11 +36,14 @@ professional-translation/
 ├── SKILL.md                          # 触发说明 + 核心规则 + 四阶段工作流
 ├── scripts/                          # 可执行脚本（已测试）
 │   ├── assess_scanned_pdf.py         #   OCR 前质量评估（判型/DPI/清晰度/水印/语言）
+│   ├── ocr_paddleocr_vl.py           #   PaddleOCR-VL 本地 VLM OCR（PDF/图片 → 逐页 md）
+│   ├── start_paddleocr_vl_server.cmd #   VLM OCR 服务端启动（llama.cpp + Vulkan）
 │   ├── docx_replace_text.py          #   docx 文本替换，保留 run 格式
 │   ├── normalize_dates.py            #   日期规范化（中文数字→阿拉伯，保护专名）
 │   └── make_version_readme.py        #   版本清单 + 修改日志生成器
 ├── references/                       # 参考文档（按需加载）
 │   ├── source-extraction.md          #   扫描PDF → 文字层 OCR 流水线
+│   ├── paddleocr-vl-local-ocr.md     #   本地 VLM OCR 引擎（安装/参数/坑/实测）
 │   ├── scanned-pdf-pipeline.md       #   OCR管线全流程 + 水印A/B实验 + 准确率预期
 │   ├── task-boundary.md              #   译前边界确认清单
 │   ├── review-checklists.md          #   四轮审校清单
@@ -81,6 +84,32 @@ Phase 0 任务边界确认 🛂 → Phase 1 源提取(质量评估+OCR+双引擎
 - 每道 🛂 = 复核关卡：不通过 → 带问题清单打回上一阶段重做，不向下游流
 - 核心原则：**不猜测、不擅改、有依据、可复核**；主文件唯一真源；**最终验收权在用户**（交付前抽 3–5 页人工终检）
 - 完整细节见 `SKILL.md`、`references/scanned-pdf-pipeline.md`（含水印 A/B 实验记录）与 `scripts/assess_scanned_pdf.py`
+
+---
+
+## v3.1 升级：接入本地 VLM OCR 引擎（PaddleOCR-VL-1.8-0.9B）
+
+在 RapidOCR 之外增加一个**纯本地、GPU 加速**的 VLM 引擎，专治 RapidOCR 的三类老毛病。
+
+| 项目 | 数值（同批 98 页 342 DPI 医学书扫描件） |
+|---|---|
+| 速度 | **1.8 s/页**（GPU，Vulkan；98 页 3 分钟），RapidOCR 约 4 s/页（CPU） |
+| 词错误率 | **≈0.05 %**（38,161 词逐词对齐），约为 RapidOCR 稿错量的 1/3–1/5 |
+| 新增能力 | 表格直接出 Markdown、公式出 LaTeX、保留阅读顺序 |
+| 主要短板 | **人名/专名"通顺化"**：`Fauci`→`Faust`、`mundane`→`mudane`、`World War I`→`World War` |
+| 相对优势 | 变音符正确（`Şahin`/`Türeci`/`Karikó`），不再出现 `w`→`vv`、`1957`→`1 957` |
+
+**用法**（先启动服务，再批量识别）：
+
+```bash
+# Windows: scripts\start_paddleocr_vl_server.cmd   （llama.cpp + Vulkan）
+python scripts/ocr_paddleocr_vl.py 扫描件.pdf -o ocr_out --dpi 200
+```
+
+**在流程里的位置**：Phase 1b 的第二引擎。两版逐词对齐，**差异按类型分流**——
+数字差异回原图核、专名差异双方都进可疑清单、`vv`/拆数字差异判 RapidOCR 错。
+
+安装、服务端参数与七个坑见 `references/paddleocr-vl-local-ocr.md`。
 
 ---
 
